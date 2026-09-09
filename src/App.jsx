@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   LayoutDashboard, Boxes, Laptop, Users, Ticket as TicketIcon, FileBarChart,
   Package, Search, Bell, ChevronDown, Plus, X, Filter, Download, Building2,
@@ -2616,7 +2616,7 @@ function Sidebar({ view, setView, onLogout }) {
   );
 }
 
-function TopBar({ site, setSite, title, theme, onToggleTheme, query, onQueryChange, results, onSelectAsset, onSelectEmployee }) {
+function TopBar({ site, setSite, title, theme, onToggleTheme, query, onQueryChange, results, onSelectAsset, onSelectEmployee, newTickets, monthlyReminder, showNotifications, onToggleNotifications, onOpenTicket, onDismissReminder, onOpenEmployees }) {
   const isDark = theme === "dark";
   const hasQuery = query.trim().length > 0;
   const { assetResults = [], employeeResults = [] } = results || {};
@@ -2700,9 +2700,72 @@ function TopBar({ site, setSite, title, theme, onToggleTheme, query, onQueryChan
         >
           {isDark ? <Sun size={16} color={C.t2} /> : <Moon size={16} color={C.t2} />}
         </button>
-        <div style={{ position: "relative", cursor: "pointer", width: 34, height: 34, borderRadius: 10, background: C.surface2, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <Bell size={16} color={C.t2} />
-          <div style={{ position: "absolute", top: 6, right: 7, width: 7, height: 7, borderRadius: "50%", background: C.red, border: `1.5px solid ${C.surface2}` }} />
+        <div style={{ position: "relative" }}>
+          <div
+            onClick={onToggleNotifications}
+            style={{ position: "relative", cursor: "pointer", width: 34, height: 34, borderRadius: 10, background: showNotifications ? C.surface3 : C.surface2, display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <Bell size={16} color={C.t2} />
+            {((newTickets && newTickets.length > 0) || monthlyReminder) && (
+              <div style={{ position: "absolute", top: 5, right: 6, width: 8, height: 8, borderRadius: "50%", background: C.red, border: `1.5px solid ${C.surface2}` }} />
+            )}
+          </div>
+          {showNotifications && (
+            <>
+            <div onClick={onToggleNotifications} style={{ position: "fixed", inset: 0, zIndex: 35 }} />
+            <div style={{
+              position: "absolute", top: 42, right: 0, width: 330, background: C.surface, border: `1px solid ${C.border}`,
+              borderRadius: 12, boxShadow: SHADOW_MD, zIndex: 40, maxHeight: 400, overflowY: "auto",
+            }}>
+              <div style={{ padding: "12px 14px", borderBottom: `1px solid ${C.border}`, fontSize: 12.5, fontWeight: 600, color: C.t1 }}>
+                Notifications
+              </div>
+
+              {monthlyReminder && (
+                <div style={{ padding: "10px 14px", borderBottom: `1px solid ${C.border}`, background: C.amberBg }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <Calendar size={14} color={C.amberText} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div style={{ fontSize: 12, color: C.t1 }}>{monthlyReminder.text}</div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button
+                      onClick={onOpenEmployees}
+                      style={{ background: C.amber, color: "#fff", border: "none", borderRadius: 7, padding: "5px 10px", fontSize: 11.5, cursor: "pointer", fontFamily: FONT_BODY }}
+                    >
+                      Review employees
+                    </button>
+                    <button
+                      onClick={onDismissReminder}
+                      style={{ background: "transparent", color: C.t2, border: `1px solid ${C.border}`, borderRadius: 7, padding: "5px 10px", fontSize: 11.5, cursor: "pointer", fontFamily: FONT_BODY }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(!newTickets || newTickets.length === 0) ? (
+                !monthlyReminder && <div style={{ padding: "16px 14px", fontSize: 12.5, color: C.t3 }}>No new tickets right now.</div>
+              ) : (
+                newTickets.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={onOpenTicket}
+                    style={{
+                      display: "block", width: "100%", textAlign: "left", padding: "10px 14px", background: "transparent",
+                      border: "none", borderBottom: `1px solid ${C.border}`, cursor: "pointer", fontFamily: FONT_BODY,
+                    }}
+                    onMouseEnter={(ev) => ev.currentTarget.style.background = C.surface2}
+                    onMouseLeave={(ev) => ev.currentTarget.style.background = "transparent"}
+                  >
+                    <div style={{ fontSize: 12.5, color: C.t1, fontWeight: 500, marginBottom: 2 }}>New ticket — {t.subject}</div>
+                    <div style={{ fontSize: 11, color: C.t3 }}>{t.employee} · {t.site} · {t.created}</div>
+                  </button>
+                ))
+              )}
+            </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -2852,11 +2915,36 @@ function AddAssetModal({ employees, defaultSite, onClose, onSave }) {
     site: defaultSite, dept: "", status: "Available", assignedTo: "",
     vendor: "", purchaseDate: "", assignedDate: new Date().toISOString().slice(0, 10),
   });
+  const [showSystemInfo, setShowSystemInfo] = useState(false);
+  const [sysInfo, setSysInfo] = useState({ processor: "", ram: "", storage: "", osName: "", osVersion: "", windowsProductKey: "" });
+  const [billFile, setBillFile] = useState(null);
+  const [billUrl, setBillUrl] = useState(null);
+  const [uploadingBill, setUploadingBill] = useState(false);
+  const [billError, setBillError] = useState("");
 
   function set(field) { return (e) => setForm({ ...form, [field]: e.target.value }); }
+  function setSys(field) { return (e) => setSysInfo({ ...sysInfo, [field]: e.target.value }); }
+
+  async function handleBillChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBillFile(file);
+    setBillError("");
+    setUploadingBill(true);
+    try {
+      const { url } = await storage.uploadFile(file, "bills");
+      setBillUrl(url);
+    } catch (err) {
+      console.error(err);
+      setBillError("Could not upload the bill — you can still save the asset and add it later.");
+    } finally {
+      setUploadingBill(false);
+    }
+  }
 
   function handleSave() {
     if (!form.brand && !form.model) { alert("Add at least a brand or model so this asset is identifiable."); return; }
+    const hasSysInfo = Object.values(sysInfo).some((v) => v.trim());
     onSave({
       id: `AST-NEW-${Date.now()}`,
       serial: form.serial || "—",
@@ -2873,6 +2961,8 @@ function AddAssetModal({ employees, defaultSite, onClose, onSave }) {
       warrantyEnd: "Not recorded",
       assignedTo: form.assignedTo.trim() || null,
       assignedDate: form.assignedTo.trim() ? form.assignedDate : null,
+      billUrl: billUrl || null,
+      systemInfo: hasSysInfo ? { ...sysInfo, recordedOn: new Date().toISOString().slice(0, 10) } : null,
     });
   }
 
@@ -2927,6 +3017,47 @@ function AddAssetModal({ employees, defaultSite, onClose, onSave }) {
           <label style={{ fontSize: 12, color: C.t3 }}>Purchase date
             <Input value={form.purchaseDate} onChange={set("purchaseDate")} placeholder="YYYY-MM-DD" style={{ width: "100%", marginTop: 4, boxSizing: "border-box" }} />
           </label>
+
+          <div style={{ background: C.surface2, borderRadius: 10, padding: 12 }}>
+            <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 6 }}>Bill / invoice (optional)</label>
+            <input type="file" accept="image/*,.pdf" onChange={handleBillChange} style={{ fontSize: 12, color: C.t2, fontFamily: FONT_BODY }} />
+            {uploadingBill && <div style={{ fontSize: 11.5, color: C.t3, marginTop: 6 }}>Uploading…</div>}
+            {billUrl && !uploadingBill && <div style={{ fontSize: 11.5, color: C.tealText, marginTop: 6 }}>✓ {billFile?.name} uploaded</div>}
+            {billError && <div style={{ fontSize: 11.5, color: C.coralText, marginTop: 6 }}>{billError}</div>}
+          </div>
+
+          <button
+            onClick={() => setShowSystemInfo((v) => !v)}
+            style={{ background: "transparent", border: "none", color: C.blueText, fontSize: 12.5, cursor: "pointer", textAlign: "left", padding: 0, fontFamily: FONT_BODY }}
+          >
+            {showSystemInfo ? "− Hide" : "+ Add"} system configuration (processor, RAM, OS, etc.)
+          </button>
+          {showSystemInfo && (
+            <div style={{ background: C.surface2, borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10 }}>
+                <label style={{ fontSize: 11.5, color: C.t3, flex: 1 }}>Processor
+                  <Input value={sysInfo.processor} onChange={setSys("processor")} placeholder="e.g. i5-8250U" style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+                </label>
+                <label style={{ fontSize: 11.5, color: C.t3, flex: 1 }}>RAM
+                  <Input value={sysInfo.ram} onChange={setSys("ram")} placeholder="e.g. 8 GB" style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+                </label>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <label style={{ fontSize: 11.5, color: C.t3, flex: 1 }}>Storage
+                  <Input value={sysInfo.storage} onChange={setSys("storage")} placeholder="e.g. SSD 256 GB" style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+                </label>
+                <label style={{ fontSize: 11.5, color: C.t3, flex: 1 }}>OS
+                  <Input value={sysInfo.osName} onChange={setSys("osName")} placeholder="e.g. Windows 11 Pro" style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+                </label>
+              </div>
+              <label style={{ fontSize: 11.5, color: C.t3 }}>OS version / build
+                <Input value={sysInfo.osVersion} onChange={setSys("osVersion")} placeholder="e.g. 23H2" style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+              </label>
+              <label style={{ fontSize: 11.5, color: C.t3 }}>Windows product key (optional)
+                <Input value={sysInfo.windowsProductKey} onChange={setSys("windowsProductKey")} style={{ width: "100%", marginTop: 3, boxSizing: "border-box" }} />
+              </label>
+            </div>
+          )}
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
           <Btn primary style={{ flex: 1, justifyContent: "center" }} onClick={handleSave}>Save asset</Btn>
@@ -2942,6 +3073,27 @@ function PurchaseModal({ defaultSite, onClose, onSave }) {
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [site, setSite] = useState(defaultSite);
   const [items, setItems] = useState([{ category: CATEGORIES[0], brand: "", model: "", serial: "", cost: "" }]);
+  const [billFile, setBillFile] = useState(null);
+  const [billUrl, setBillUrl] = useState(null);
+  const [uploadingBill, setUploadingBill] = useState(false);
+  const [billError, setBillError] = useState("");
+
+  async function handleBillChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBillFile(file);
+    setBillError("");
+    setUploadingBill(true);
+    try {
+      const { url } = await storage.uploadFile(file, "bills");
+      setBillUrl(url);
+    } catch (err) {
+      console.error(err);
+      setBillError("Could not upload the bill — you can still save these items and add it later.");
+    } finally {
+      setUploadingBill(false);
+    }
+  }
 
   function updateItem(i, field, value) {
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, [field]: value } : it)));
@@ -2975,6 +3127,7 @@ function PurchaseModal({ defaultSite, onClose, onSave }) {
       assignedTo: null,
       assignedEmpId: null,
       assignedDate: null,
+      billUrl: billUrl || null,
     }));
     onSave(newAssets);
   }
@@ -3004,6 +3157,14 @@ function PurchaseModal({ defaultSite, onClose, onSave }) {
         <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 16 }}>Site these items go to
           <Select value={site} onChange={(e) => setSite(e.target.value)} options={SITES} style={{ width: "100%", marginTop: 4 }} />
         </label>
+
+        <div style={{ background: C.surface2, borderRadius: 10, padding: 12, marginBottom: 16 }}>
+          <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 6 }}>Bill / invoice for this purchase (optional)</label>
+          <input type="file" accept="image/*,.pdf" onChange={handleBillChange} style={{ fontSize: 12, color: C.t2, fontFamily: FONT_BODY }} />
+          {uploadingBill && <div style={{ fontSize: 11.5, color: C.t3, marginTop: 6 }}>Uploading…</div>}
+          {billUrl && !uploadingBill && <div style={{ fontSize: 11.5, color: C.tealText, marginTop: 6 }}>✓ {billFile?.name} uploaded — will be attached to every item below</div>}
+          {billError && <div style={{ fontSize: 11.5, color: C.coralText, marginTop: 6 }}>{billError}</div>}
+        </div>
 
         <div style={{ fontSize: 11, color: C.t3, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 8 }}>Items in this purchase</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 12 }}>
@@ -3262,9 +3423,12 @@ function SystemDetailsModal({ asset, onClose }) {
 function AssetDrawer({ asset, onClose, employees, onUpdate }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(null);
+  const [loggingRepair, setLoggingRepair] = useState(false);
+  const [showSystemDetails, setShowSystemDetails] = useState(false);
 
   useEffect(() => {
     setEditing(false);
+    setLoggingRepair(false);
     if (asset) {
       setForm({
         dept: asset.dept || "", condition: asset.condition || "Good", status: asset.status,
@@ -3300,6 +3464,11 @@ function AssetDrawer({ asset, onClose, employees, onUpdate }) {
     });
   }
 
+  function addRepair(entry) {
+    onUpdate({ ...asset, repairs: [entry, ...(asset.repairs || [])] });
+    setLoggingRepair(false);
+  }
+
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", justifyContent: "flex-end", zIndex: 50 }} onClick={onClose}>
       <div style={{ width: 380, background: C.surface, borderLeft: `1px solid ${C.border}`, height: "100%", padding: 22, overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
@@ -3329,10 +3498,15 @@ function AssetDrawer({ asset, onClose, employees, onUpdate }) {
                 ...(asset.os ? [["Operating system", asset.os]] : []),
                 ...(asset.officeVersion ? [["Office edition", asset.officeVersion]] : []),
                 ...(asset.remarks ? [["Notes", asset.remarks]] : []),
+                ...(asset.billUrl ? [["Bill", "__LINK__"]] : []),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, borderBottom: `1px solid ${C.border}`, paddingBottom: 10 }}>
                   <span style={{ color: C.t3 }}>{k}</span>
-                  <span style={{ color: C.t1 }}>{v}</span>
+                  {v === "__LINK__" ? (
+                    <a href={asset.billUrl} target="_blank" rel="noreferrer" style={{ color: C.blueText }}>View bill</a>
+                  ) : (
+                    <span style={{ color: C.t1 }}>{v}</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -3341,6 +3515,42 @@ function AssetDrawer({ asset, onClose, employees, onUpdate }) {
                 <Badge bg={LICENSE_META[asset.osLicense].bg} fg={LICENSE_META[asset.osLicense].fg} dot={LICENSE_META[asset.osLicense].dot}>OS license: {asset.osLicense}</Badge>
               </div>
             )}
+            {asset.systemInfo && (
+              <button
+                onClick={() => setShowSystemDetails(true)}
+                style={{ background: "transparent", border: "none", color: C.blueText, fontSize: 12.5, cursor: "pointer", padding: 0, marginTop: 12, fontFamily: FONT_BODY }}
+              >
+                View system configuration →
+              </button>
+            )}
+
+            <div style={{ marginTop: 20 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: C.t1 }}>Repair history {asset.repairs?.length ? `(${asset.repairs.length})` : ""}</div>
+                <Btn icon={Wrench} style={{ padding: "5px 10px", fontSize: 11.5 }} onClick={() => setLoggingRepair(true)}>Log a repair</Btn>
+              </div>
+              {(!asset.repairs || asset.repairs.length === 0) ? (
+                <div style={{ fontSize: 12, color: C.t3 }}>No repairs logged yet for this asset.</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {asset.repairs.map((r, i) => (
+                    <div key={i} style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                        <span style={{ fontSize: 12.5, color: C.t1, fontWeight: 500 }}>{r.part}</span>
+                        <span style={{ fontSize: 11, color: C.t3, fontFamily: FONT_MONO }}>{r.date}</span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: C.t2 }}>{r.issue}</div>
+                      {(r.cost || r.technician) && (
+                        <div style={{ fontSize: 11, color: C.t3, marginTop: 4 }}>
+                          {r.technician ? `By ${r.technician}` : ""}{r.technician && r.cost ? " · " : ""}{r.cost ? `₹${Number(r.cost).toLocaleString("en-IN")}` : ""}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
               <Btn primary style={{ flex: 1, justifyContent: "center" }} onClick={() => setEditing(true)}>Edit asset</Btn>
               {asset.assignedTo ? (
@@ -3403,6 +3613,70 @@ function AssetDrawer({ asset, onClose, employees, onUpdate }) {
           </>
         )}
       </div>
+      {loggingRepair && (
+        <RepairLogModal asset={asset} onClose={() => setLoggingRepair(false)} onSave={addRepair} />
+      )}
+      {showSystemDetails && (
+        <SystemDetailsModal asset={asset} onClose={() => setShowSystemDetails(false)} />
+      )}
+    </div>
+  );
+}
+
+const REPAIR_PARTS = ["Battery", "Fan / Cooling", "RAM", "SSD / HDD", "Screen / Display", "Keyboard", "Motherboard", "Charger / Adapter", "Touchpad", "Speaker", "Other"];
+
+function RepairLogModal({ asset, onClose, onSave }) {
+  const [part, setPart] = useState(REPAIR_PARTS[0]);
+  const [customPart, setCustomPart] = useState("");
+  const [issue, setIssue] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [technician, setTechnician] = useState("");
+  const [cost, setCost] = useState("");
+
+  function handleSave() {
+    if (!issue.trim()) { alert("Describe what the problem was."); return; }
+    const finalPart = part === "Other" ? (customPart.trim() || "Other") : part;
+    onSave({ part: finalPart, issue: issue.trim(), date, technician: technician.trim(), cost: cost.trim() });
+  }
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
+      <Card style={{ width: 420, padding: 22 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 16, fontWeight: 600, color: C.t1 }}>Log a repair</div>
+          <X size={18} color={C.t2} style={{ cursor: "pointer" }} onClick={onClose} />
+        </div>
+        <div style={{ fontSize: 12.5, color: C.t3, marginBottom: 16 }}>{asset.category} — {asset.brand} {asset.model}{asset.serial !== "—" ? ` (${asset.serial})` : ""}</div>
+
+        <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 4 }}>What did the problem turn out to be? / What was replaced?</label>
+        <Select value={part} onChange={(e) => setPart(e.target.value)} options={REPAIR_PARTS} style={{ width: "100%", marginBottom: part === "Other" ? 8 : 12 }} />
+        {part === "Other" && (
+          <Input value={customPart} onChange={(e) => setCustomPart(e.target.value)} placeholder="Name the part" style={{ width: "100%", boxSizing: "border-box", marginBottom: 12 }} />
+        )}
+
+        <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 4 }}>What was the issue?</label>
+        <Input value={issue} onChange={(e) => setIssue(e.target.value)} placeholder="e.g. Laptop wasn't holding charge" style={{ width: "100%", boxSizing: "border-box", marginBottom: 12 }} />
+
+        <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+          <label style={{ fontSize: 12, color: C.t3, flex: 1 }}>Date
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{
+              width: "100%", marginTop: 4, boxSizing: "border-box", background: C.surface2, border: `1px solid ${C.border}`,
+              borderRadius: 8, padding: "8px 10px", fontSize: 13, color: C.t1, fontFamily: FONT_BODY, outline: "none",
+            }} />
+          </label>
+          <label style={{ fontSize: 12, color: C.t3, flex: 1 }}>Cost (₹, optional)
+            <Input value={cost} onChange={(e) => setCost(e.target.value)} placeholder="e.g. 1500" style={{ width: "100%", marginTop: 4, boxSizing: "border-box" }} />
+          </label>
+        </div>
+
+        <label style={{ fontSize: 12, color: C.t3, display: "block", marginBottom: 4 }}>Repaired by (optional)</label>
+        <Input value={technician} onChange={(e) => setTechnician(e.target.value)} placeholder="Technician / vendor name" style={{ width: "100%", boxSizing: "border-box", marginBottom: 16 }} />
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn primary style={{ flex: 1, justifyContent: "center" }} onClick={handleSave}>Save repair</Btn>
+          <Btn style={{ flex: 1, justifyContent: "center" }} onClick={onClose}>Cancel</Btn>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -5325,6 +5599,10 @@ function AdminApp({ onLogout }) {
   const [globalQuery, setGlobalQuery] = useState("");
   const [employeeQuery, setEmployeeQuery] = useState(null);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [seenTicketIds, setSeenTicketIds] = useState(null); // null = not initialized yet
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [monthlyReminder, setMonthlyReminder] = useState(null); // set once per month, cleared once dismissed
+  const lastTicketsJsonRef = useRef(null);
 
   // Load any previously saved assets/employees so edits survive a reload or a new session.
   useEffect(() => {
@@ -5337,6 +5615,7 @@ function AdminApp({ onLogout }) {
           const savedInventory = await storage.get("assetdesk_inventory", false).catch(() => null);
           const savedTickets = await storage.get("assetdesk_tickets", true).catch(() => null);
           const savedCameras = await storage.get("assetdesk_cameras", false).catch(() => null);
+          const savedReminderMonth = await storage.get("assetdesk_last_reminder_month", false).catch(() => null);
           if (!cancelled) {
             // Always start from whatever was saved (or the built-in defaults if nothing was saved yet),
             // then unconditionally replace the Walkie Talkie entries with the current 44-unit register
@@ -5347,8 +5626,25 @@ function AdminApp({ onLogout }) {
             setAssets(loadedAssets);
             if (savedEmployees?.value) setEmployees(JSON.parse(savedEmployees.value));
             if (savedInventory?.value) setInventory(JSON.parse(savedInventory.value));
-            if (savedTickets?.value) setTickets(JSON.parse(savedTickets.value));
             if (savedCameras?.value) setCameras(JSON.parse(savedCameras.value));
+
+            let parsedTickets = [];
+            if (savedTickets?.value) {
+              parsedTickets = JSON.parse(savedTickets.value);
+              setTickets(parsedTickets);
+              lastTicketsJsonRef.current = savedTickets.value;
+            }
+            setSeenTicketIds(new Set(parsedTickets.map((t) => t.id)));
+
+            // Monthly reminder: "check laptop user names" — fires once per calendar month.
+            const currentMonthKey = new Date().toISOString().slice(0, 7); // "YYYY-MM"
+            if (savedReminderMonth?.value !== currentMonthKey) {
+              setMonthlyReminder({
+                id: `REMINDER-${currentMonthKey}`,
+                text: "Monthly check: review laptop user names/assignments — make sure nobody who's left the company still shows as holding a laptop.",
+              });
+              storage.set("assetdesk_last_reminder_month", currentMonthKey, false).catch(() => {});
+            }
           }
         }
       } catch (err) {
@@ -5407,13 +5703,32 @@ function AdminApp({ onLogout }) {
     (async () => {
       try {
         if (typeof window !== "undefined" && storage) {
-          await storage.set("assetdesk_tickets", JSON.stringify(tickets), true);
+          const json = JSON.stringify(tickets);
+          await storage.set("assetdesk_tickets", json, true);
+          lastTicketsJsonRef.current = json;
         }
       } catch (err) {
         console.error("Could not save tickets:", err);
       }
     })();
   }, [tickets, dataLoaded]);
+
+  // Live-watch tickets in Firestore — the moment anyone (any site, or the
+  // open no-login ticket link) raises a new ticket, it appears here
+  // instantly and lights up the notification bell, no refresh needed.
+  useEffect(() => {
+    if (!dataLoaded || typeof window === "undefined" || !storage?.watch) return;
+    const unsubscribe = storage.watch("assetdesk_tickets", (value) => {
+      if (value === lastTicketsJsonRef.current) return; // this is just our own write echoing back
+      lastTicketsJsonRef.current = value;
+      try {
+        setTickets(JSON.parse(value));
+      } catch (err) {
+        console.error("Could not parse live ticket update:", err);
+      }
+    });
+    return () => unsubscribe && unsubscribe();
+  }, [dataLoaded]);
 
   useEffect(() => {
     if (!dataLoaded) return;
@@ -5642,6 +5957,17 @@ function AdminApp({ onLogout }) {
           site={site} setSite={setSite} title={titles[view]} theme={theme} onToggleTheme={toggleTheme}
           query={globalQuery} onQueryChange={setGlobalQuery} results={globalMatches}
           onSelectAsset={handleGlobalSelectAsset} onSelectEmployee={handleGlobalSelectEmployee}
+          newTickets={seenTicketIds ? tickets.filter((t) => !seenTicketIds.has(t.id)) : []}
+          monthlyReminder={monthlyReminder}
+          showNotifications={showNotifications}
+          onToggleNotifications={() => {
+            const willOpen = !showNotifications;
+            setShowNotifications(willOpen);
+            if (!willOpen) setSeenTicketIds(new Set(tickets.map((t) => t.id))); // mark ticket notifications seen only when closing
+          }}
+          onOpenTicket={() => { setView("tickets"); setShowNotifications(false); }}
+          onDismissReminder={() => { setMonthlyReminder(null); setShowNotifications(false); }}
+          onOpenEmployees={() => { setView("employees"); setShowNotifications(false); setMonthlyReminder(null); }}
         />
         <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
           {view === "dashboard" && <DashboardView assets={assets.filter(a => site === "All sites" || a.site === site)} tickets={tickets.filter(t => site === "All sites" || t.site === site)} employees={employees.filter(e => site === "All sites" || e.site === site)} onNavigate={handleNavigate} />}
