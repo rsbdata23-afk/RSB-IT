@@ -150,7 +150,7 @@ function usePrintStyles() {
 /* ---------------------------------------------------------
    MOCK DATA
 --------------------------------------------------------- */
-const SITES = ["Head Office", "DLF TVO", "Alpha Sky 1", "Central Park", "Aditya Kutumb", "DLF DC3", "Vizag", "Yotta","M3M"];
+const SITES = ["Head Office", "DLF TVO", "Alpha Sky 1", "Central Park", "Aditya Kutumb", "DLF DC3", "Vizag", "Yotta","M3M","HoriZon","Godrej"];
 const DEPTS = ["Engineering", "Finance", "Sales", "HR", "Operations", "IT", "Marketing", "Legal"];
 const CATEGORIES = ["Laptop", "Desktop", "Printer", "UPS", "Mouse", "Keyboard", "Combo", "TV", "Walkie Talkie"];
 
